@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SignBridge — Camera</title><style>body{font:16px system-ui,sans-serif;background:#0a0e1a;color:#f6f7fb;margin:0;padding:18px}main{max-width:680px;margin:auto}a{color:#93c5fd}h1{font-size:1.5rem}video{width:100%;max-height:65vh;background:#141824;border-radius:14px;margin:14px 0}button,.button{display:inline-block;border:0;border-radius:12px;padding:14px 18px;background:#2563eb;color:white;font:inherit;font-weight:650;margin:4px;cursor:pointer}button:disabled{opacity:.4}#status{padding:12px;background:#20283b;border-radius:10px;min-height:24px}input{max-width:100%}</style></head><body><main><a href="./index.html">← Back to SignBridge</a><h1>📷 Record signing</h1><p>Record or select a video. Automatic sign recognition is not available yet.</p><video id="preview" playsinline controls></video><div><button id="start">Start camera</button><button id="record" disabled>⏺ Record</button><button id="stop" disabled>■ Stop</button></div><p><label for="file">Choose an existing video:</label> <input type="file" id="file" accept="video/*"></p><a id="save" class="button" hidden download="signbridge-signing.webm">Save recording</a><p id="status" role="status" aria-live="polite">Tap Start camera. Your videos stay on this device.</p></main><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SignBridge — Camera</title><style>body{font:16px system-ui,sans-serif;background:#0a0e1a;color:#f6f7fb;margin:0;padding:18px}main{max-width:680px;margin:auto}a{color:#93c5fd}h1{font-size:1.5rem}video{width:100%;max-height:65vh;background:#141824;border-radius:14px;margin:14px 0}button,.button{display:inline-block;border:0;border-radius:12px;padding:14px 18px;background:#2563eb;color:white;font:inherit;font-weight:650;margin:4px;cursor:pointer}button:disabled{opacity:.4}#status{padding:12px;background:#20283b;border-radius:10px;min-height:24px}input{max-width:100%}</style></head><body><main><a href="./index.html">← Back to SignBridge</a><h1>📷 Record signing</h1><p>Record or select a video. Automatic sign recognition is not available yet.</p><video id="preview" playsinline controls></video><div><button id="detect" disabled>Detect hand</button></div><p id="handStatus" role="status" aria-live="polite">Hand detection: start camera first.</p><canvas id="handView" hidden style="width:100%;border-radius:12px"></canvas><div><button id="start">Start camera</button><button id="record" disabled>⏺ Record</button><button id="stop" disabled>■ Stop</button></div><p><label for="file">Choose an existing video:</label> <input type="file" id="file" accept="video/*"></p><a id="save" class="button" hidden download="signbridge-signing.webm">Save recording</a><p id="status" role="status" aria-live="polite">Tap Start camera. Your videos stay on this device.</p></main><script>
 const $=id=>document.getElementById(id),v=$('preview'),start=$('start'),record=$('record'),stop=$('stop'),save=$('save'),status=$('status');let stream=null,rec=null,chunks=[],url=null;
 function msg(s){status.textContent=s}
 function release(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}start.disabled=false;record.disabled=true;stop.disabled=true}
@@ -26,4 +26,48 @@ record.onclick=()=>{
 stop.onclick=()=>{if(rec?.state==='recording')rec.stop();stop.disabled=true};
 $('file').onchange=e=>{const f=e.target.files?.[0];if(!f)return;if(!f.type.startsWith('video/')){msg('Choose a video file.');return}if(rec?.state==='recording'){rec.onstop=null;rec.stop()}release();clearUrl();v.pause();v.srcObject=null;v.controls=true;v.muted=false;url=URL.createObjectURL(f);v.src=url;v.load();msg('Video ready to play. Nothing was sent to a server.')};
 window.addEventListener('pagehide',()=>{release();clearUrl()});
+</script><script type="module">
+const video=document.getElementById('preview'),button=document.getElementById('detect'),status=document.getElementById('handStatus'),canvas=document.getElementById('handView'),ctx=canvas.getContext('2d');
+let detector=null,active=false,loading=false,epoch=0,last=0;
+const version='0.10.21';
+function stop(){active=false;epoch++;canvas.hidden=true;button.textContent='Detect hand'}
+function ready(){return video.srcObject?.getVideoTracks().some(t=>t.readyState==='live')&&video.readyState>=2}
+setInterval(()=>{button.disabled=loading||!ready();if(active&&!ready()){stop();status.textContent='Hand detection stopped. Start camera again.'}},300);
+button.onclick=async()=>{
+ if(active){stop();status.textContent='Hand detection stopped.';return}
+ if(!ready())return;
+ loading=true;button.disabled=true;status.textContent='Loading hand detector. Internet is needed for the first load.';
+ const token=++epoch;
+ try{
+ if(!detector){
+ const {FilesetResolver,HandLandmarker}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+version+'/+esm');
+ const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+version+'/wasm');
+ detector=await HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:1});
+ }
+ if(token!==epoch||!ready())return;
+ active=true;button.textContent='Stop detection';canvas.hidden=false;status.textContent='Hold one hand clearly in view.';
+ requestAnimationFrame(frame);
+ }catch(e){status.textContent='Hand detector could not load: '+e.message;stop()}
+ finally{loading=false;button.disabled=!ready()}
+};
+const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+function frame(t){
+ if(!active)return;
+ if(!ready()){stop();return}
+ if(t-last>=100){
+ last=t;
+ try{
+ const result=detector.detectForVideo(video,t);
+ canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0);
+ const points=result.landmarks?.[0];
+ if(points){
+ ctx.strokeStyle='#34d399';ctx.lineWidth=3;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(points[a].x*canvas.width,points[a].y*canvas.height);ctx.lineTo(points[b].x*canvas.width,points[b].y*canvas.height);ctx.stroke()}
+ ctx.fillStyle='#fbbf24';for(const p of points){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,4,0,Math.PI*2);ctx.fill()}
+ status.textContent='Hand detected — 21 tracking points. Letter recognition is not enabled yet.';
+ }else status.textContent='No hand detected. Show your whole hand in good lighting.';
+ }catch(e){stop();status.textContent='Detection error: '+e.message;return}
+ }
+ requestAnimationFrame(frame);
+}
+window.addEventListener('pagehide',()=>{stop();detector?.close()});
 </script></body></html>
