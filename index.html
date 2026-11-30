@@ -1817,6 +1817,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   function mode(which){
     const signing=which==='sign';
     document.body.classList.toggle('sb-sign-mode',signing);
+    document.getElementById('sbCameraNotice').hidden=!signing;
     speak.classList.toggle('active',!signing);sign.classList.toggle('active',signing);
     speak.setAttribute('aria-pressed',String(!signing));sign.setAttribute('aria-pressed',String(signing));
     if(signing){const mic=document.getElementById('micBtn');if(mic&&mic.getAttribute('aria-pressed')==='true')mic.click();}
