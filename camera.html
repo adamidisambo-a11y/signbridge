@@ -42,7 +42,7 @@ function predict(p){
  const scores=new Float64Array(forest.classes.length);
  for(const tree of forest.trees){let n=tree[0];while(n.length===4&&typeof n[0]==='number')n=tree[x[n[0]]<=n[1]?n[2]:n[3]];for(const [i,v] of n)scores[i]+=v;}
  let best=0;for(let i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
- return {letter:forest.classes[best],confidence:scores[best]/forest.trees.length};
+ let second=-1;for(let i=0;i<scores.length;i++)if(i!==best&&(second<0||scores[i]>scores[second]))second=i;return {letter:forest.classes[best],confidence:scores[best]/forest.trees.length,second:forest.classes[second],secondScore:scores[second]/forest.trees.length};
 }
 function stop(){stable='';accept.disabled=true;candidate='';document.getElementById('letterGuess').textContent='Detection stopped.';active=false;epoch++;canvas.hidden=true;button.textContent='Detect hand'}
 function ready(){return video.srcObject?.getVideoTracks().some(t=>t.readyState==='live')&&video.readyState>=2}
@@ -82,7 +82,7 @@ function classify(p){
  if(states==='0001'&&(thumb||(dist(p[4],p[5])>scale*.60&&dist(p[4],p[17])>scale*.85&&angle(p[2],p[3],p[4])>125)))return 'Y';
  return '';
 }
-function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?'No supported letter identified.':t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
+function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?(prediction?'Uncertain — '+prediction.letter+' '+Math.round(prediction.confidence*100)+'%, '+prediction.second+' '+Math.round(prediction.secondScore*100)+'% (not accepted).':'No supported letter identified.'):t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
 function frame(t){
  if(!active)return;
  if(!ready()){stop();return}
