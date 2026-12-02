@@ -35,7 +35,7 @@ async function loadForest(){
  if(forest)return;
  try{const response=await fetch('./asl-model-compact-v1.json',{cache:'no-store'});if(!response.ok)throw Error('Model file unavailable');const m=await response.json();if(m.classes?.length!==24||m.trees?.length!==150)throw Error('Unexpected model format');forest=m;}catch(e){console.warn(e);forest=null;}
 }
-function predict(p){
+function predictOrientation(p){
  const w=p[0],a=p[9],scale=Math.hypot(a.x-w.x,a.y-w.y,a.z-w.z);
  if(scale<.000001)return null;
  const x=p.flatMap(q=>[(q.x-w.x)/scale,(q.y-w.y)/scale,(q.z-w.z)/scale]).map(Math.fround);
@@ -82,7 +82,14 @@ function classify(p){
  if(states==='0001'&&(thumb||(dist(p[4],p[5])>scale*.60&&dist(p[4],p[17])>scale*.85&&angle(p[2],p[3],p[4])>125)))return 'Y';
  return '';
 }
-function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?(prediction?'Uncertain — '+prediction.letter+' '+Math.round(prediction.confidence*100)+'%, '+prediction.second+' '+Math.round(prediction.secondScore*100)+'% (not accepted).':'No supported letter identified.'):t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
+function predict(p){
+ const original=predictOrientation(p), reflected=predictOrientation(p.map(q=>({x:1-q.x,y:q.y,z:q.z})));
+ if(!original||!reflected)return original||reflected;
+ const best=original.confidence>=reflected.confidence?original:reflected;
+ const other=best===original?reflected:original;
+ return {...best, conflict:best.letter!==other.letter&&best.confidence-other.confidence<0.15&&other.confidence>=0.50};
+}
+function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&!prediction.conflict&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?(prediction?(prediction.conflict?'Hand orientation uncertain — ':'Uncertain — ')+prediction.letter+' '+Math.round(prediction.confidence*100)+'%, '+prediction.second+' '+Math.round(prediction.secondScore*100)+'% (not accepted).':'No supported letter identified.'):t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
 function frame(t){
  if(!active)return;
  if(!ready()){stop();return}
