@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SignBridge — Camera</title><style>body{font:16px system-ui,sans-serif;background:#0a0e1a;color:#f6f7fb;margin:0;padding:18px}main{max-width:680px;margin:auto}a{color:#93c5fd}h1{font-size:1.5rem}video{width:100%;max-height:65vh;background:#141824;border-radius:14px;margin:14px 0}button,.button{display:inline-block;border:0;border-radius:12px;padding:14px 18px;background:#2563eb;color:white;font:inherit;font-weight:650;margin:4px;cursor:pointer}button:disabled{opacity:.4}#status{padding:12px;background:#20283b;border-radius:10px;min-height:24px}input{max-width:100%}</style></head><body><main><a href="./index.html">← Back to SignBridge</a><h1>📷 Record signing</h1><p>Record or select a video. Automatic sign recognition is not available yet.</p><video id="preview" playsinline controls></video><div><button id="detect" disabled>Detect hand</button></div><p id="handStatus" role="status" aria-live="polite">Hand detection: start camera first.</p><div style="padding:12px;border:1px solid #526079;border-radius:12px"><strong>Experimental ASL practice: B, I, L, V, Y</strong><p id="letterGuess" aria-live="polite">Show a supported letter with your palm facing the camera. For Y, extend your thumb and little finger sideways; fold the other three fingers.</p><small>Handshape estimates only; not a trained ASL translator.</small><p><label for="message">Your message</label></p><textarea id="message" rows="3" style="width:95%;font:inherit" placeholder="Accepted letters appear here"></textarea><div><button id="accept" disabled>Accept letter</button><button id="space">Space</button><button id="undo">Delete last</button><button id="speak">Speak message</button></div></div><canvas id="handView" hidden style="width:100%;border-radius:12px"></canvas><div><button id="start">Start camera</button><button id="record" disabled>⏺ Record</button><button id="stop" disabled>■ Stop</button></div><p><label for="file">Choose an existing video:</label> <input type="file" id="file" accept="video/*"></p><a id="save" class="button" hidden download="signbridge-signing.webm">Save recording</a><p id="status" role="status" aria-live="polite">Tap Start camera. Your videos stay on this device.</p></main><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SignBridge — Camera</title><style>body{font:16px system-ui,sans-serif;background:#0a0e1a;color:#f6f7fb;margin:0;padding:18px}main{max-width:680px;margin:auto}a{color:#93c5fd}h1{font-size:1.5rem}video{width:100%;max-height:65vh;background:#141824;border-radius:14px;margin:14px 0}button,.button{display:inline-block;border:0;border-radius:12px;padding:14px 18px;background:#2563eb;color:white;font:inherit;font-weight:650;margin:4px;cursor:pointer}button:disabled{opacity:.4}#status{padding:12px;background:#20283b;border-radius:10px;min-height:24px}input{max-width:100%}</style></head><body><main><a href="./index.html">← Back to SignBridge</a><h1>📷 Record signing</h1><p>Record or select a video, or practise live fingerspelling. Uploaded video recognition is not available yet.</p><video id="preview" playsinline controls></video><div><button id="detect" disabled>Detect hand</button></div><p id="handStatus" role="status" aria-live="polite">Hand detection: start camera first.</p><div style="padding:12px;border:1px solid #526079;border-radius:12px"><strong>ASL fingerspelling practice</strong><p id="letterGuess" aria-live="polite">Show a supported letter with your palm facing the camera. For Y, extend your thumb and little finger sideways; fold the other three fingers.</p><small>24 static letters when trained model is loaded; J and Z are not supported. Confirm each letter manually.</small><p><label for="message">Your message</label></p><textarea id="message" rows="3" style="width:95%;font:inherit" placeholder="Accepted letters appear here"></textarea><div><button id="accept" disabled>Accept letter</button><button id="space">Space</button><button id="undo">Delete last</button><button id="speak">Speak message</button></div></div><canvas id="handView" hidden style="width:100%;border-radius:12px"></canvas><div><button id="start">Start camera</button><button id="record" disabled>⏺ Record</button><button id="stop" disabled>■ Stop</button></div><p><label for="file">Choose an existing video:</label> <input type="file" id="file" accept="video/*"></p><a id="save" class="button" hidden download="signbridge-signing.webm">Save recording</a><p id="status" role="status" aria-live="polite">Tap Start camera. Your videos stay on this device.</p></main><script>
 const $=id=>document.getElementById(id),v=$('preview'),start=$('start'),record=$('record'),stop=$('stop'),save=$('save'),status=$('status');let stream=null,rec=null,chunks=[],url=null;
 function msg(s){status.textContent=s}
 function release(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}start.disabled=false;record.disabled=true;stop.disabled=true}
@@ -30,6 +30,20 @@ window.addEventListener('pagehide',()=>{release();clearUrl()});
 const video=document.getElementById('preview'),button=document.getElementById('detect'),status=document.getElementById('handStatus'),canvas=document.getElementById('handView'),ctx=canvas.getContext('2d');
 let detector=null,active=false,loading=false,epoch=0,last=0;
 const version='0.10.21';
+let forest=null;
+async function loadForest(){
+ if(forest)return;
+ try{const response=await fetch('./asl-model-compact-v1.json',{cache:'no-store'});if(!response.ok)throw Error('Model file unavailable');const m=await response.json();if(m.classes?.length!==24||m.trees?.length!==150)throw Error('Unexpected model format');forest=m;}catch(e){console.warn(e);forest=null;}
+}
+function predict(p){
+ const w=p[0],a=p[9],scale=Math.hypot(a.x-w.x,a.y-w.y,a.z-w.z);
+ if(scale<.000001)return null;
+ const x=p.flatMap(q=>[(q.x-w.x)/scale,(q.y-w.y)/scale,(q.z-w.z)/scale]).map(Math.fround);
+ const scores=new Float64Array(forest.classes.length);
+ for(const tree of forest.trees){let n=tree[0];while(n.length===4&&typeof n[0]==='number')n=tree[x[n[0]]<=n[1]?n[2]:n[3]];for(const [i,v] of n)scores[i]+=v;}
+ let best=0;for(let i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
+ return {letter:forest.classes[best],confidence:scores[best]/forest.trees.length};
+}
 function stop(){stable='';accept.disabled=true;candidate='';document.getElementById('letterGuess').textContent='Detection stopped.';active=false;epoch++;canvas.hidden=true;button.textContent='Detect hand'}
 function ready(){return video.srcObject?.getVideoTracks().some(t=>t.readyState==='live')&&video.readyState>=2}
 setInterval(()=>{button.disabled=loading||!ready();if(active&&!ready()){stop();status.textContent='Hand detection stopped. Start camera again.'}},300);
@@ -44,6 +58,7 @@ button.onclick=async()=>{
  const files=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+version+'/wasm');
  detector=await HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:1});
  }
+ await loadForest();
  if(token!==epoch||!ready())return;
  active=true;button.textContent='Stop detection';canvas.hidden=false;status.textContent='Hold one hand clearly in view.';
  requestAnimationFrame(frame);
@@ -67,7 +82,7 @@ function classify(p){
  if(states==='0001'&&(thumb||(dist(p[4],p[5])>scale*.60&&dist(p[4],p[17])>scale*.85&&angle(p[2],p[3],p[4])>125)))return 'Y';
  return '';
 }
-function updateGuess(p,t){const g=p?classify(p):'';if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?'No supported letter identified.':t-since<650?'Hold your hand still…':'Possible letter: '+g;}
+function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?'No supported letter identified.':t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
 function frame(t){
  if(!active)return;
  if(!ready()){stop();return}
@@ -80,7 +95,7 @@ function frame(t){
  if(points){
  ctx.strokeStyle='#34d399';ctx.lineWidth=3;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(points[a].x*canvas.width,points[a].y*canvas.height);ctx.lineTo(points[b].x*canvas.width,points[b].y*canvas.height);ctx.stroke()}
  ctx.fillStyle='#fbbf24';for(const p of points){ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,4,0,Math.PI*2);ctx.fill()}
- status.textContent='Hand detected — 21 tracking points. Letter recognition is not enabled yet.';
+ status.textContent=forest?'Hand detected — trained model active.':'Hand detected — five-letter fallback active (model unavailable).';
  }else status.textContent='No hand detected. Show your whole hand in good lighting.';
  }catch(e){stop();status.textContent='Detection error: '+e.message;return}
  }
