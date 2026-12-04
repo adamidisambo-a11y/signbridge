@@ -89,7 +89,15 @@ function predict(p){
  const other=best===original?reflected:original;
  return {...best, conflict:best.letter!==other.letter&&best.confidence-other.confidence<0.15&&other.confidence>=0.50};
 }
-function updateGuess(p,t){const prediction=p&&forest?predict(p):null;const g=forest?(prediction&&!prediction.conflict&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?(prediction?(prediction.conflict?'Hand orientation uncertain — ':'Uncertain — ')+prediction.letter+' '+Math.round(prediction.confidence*100)+'%, '+prediction.second+' '+Math.round(prediction.secondScore*100)+'% (not accepted).':'No supported letter identified.'):t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
+function coCheck(p,prediction){
+ if(!prediction||!['C','O'].includes(prediction.letter))return prediction;
+ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+ const scale=distance(p[0],p[9]);if(scale<1e-6)return prediction;
+ const gap=Math.min(...[8,12,16,20].map(i=>distance(p[4],p[i])))/scale;
+ const shape=gap>=0.32?'C':gap<=0.15?'O':'';
+ return {...prediction,coGap:gap,coShape:shape,coDisagree:!!shape&&shape!==prediction.letter};
+}
+function updateGuess(p,t){const prediction=p&&forest?coCheck(p,predict(p)):null;const g=forest?(prediction&&!prediction.conflict&&!prediction.coDisagree&&prediction.confidence>=0.65?prediction.letter:''):(p?classify(p):'');if(g!==candidate){candidate=g;since=t}stable=g&&t-since>=650?g:'';accept.disabled=!stable;guess.textContent=!g?(prediction?(prediction.conflict?'Hand orientation uncertain — ':'Uncertain — ')+prediction.letter+' '+Math.round(prediction.confidence*100)+'%, '+prediction.second+' '+Math.round(prediction.secondScore*100)+'% (not accepted).'+(prediction.coGap!==undefined?' Thumb gap: '+prediction.coGap.toFixed(2)+(prediction.coShape?' — shape suggests '+prediction.coShape:' — ambiguous'):''):'No supported letter identified.'):t-since<650?'Hold your hand still…':'Possible letter: '+g+(prediction?' ('+Math.round(prediction.confidence*100)+'% model score)':' (fallback)');}
 function frame(t){
  if(!active)return;
  if(!ready()){stop();return}
